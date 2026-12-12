@@ -180,6 +180,42 @@ export function drawMinimap(ctx, world) {
     ctx.arc(layout.mapX + (flask.cx + 0.5) * cell, layout.mapY + (flask.cy + 0.5) * cell, Math.max(1.2, cell * 0.14), 0, Math.PI * 2);
     ctx.fill();
   }
+  // Chests: a small gilt box once their cell is known.
+  for (const chest of world.chests) {
+    if (chest.opened || !world.explored[chest.cy * maze.w + chest.cx]) continue;
+    const cx2 = layout.mapX + (chest.cx + 0.5) * cell;
+    const cy2 = layout.mapY + (chest.cy + 0.5) * cell;
+    const s = Math.max(2.6, cell * 0.3);
+    ctx.fillStyle = '#b5762f';
+    ctx.fillRect(cx2 - s / 2, cy2 - s / 2, s, s);
+    ctx.fillStyle = '#f0c574';
+    ctx.fillRect(cx2 - s / 2, cy2 - s / 6, s, Math.max(1, s / 4));
+    ctx.strokeStyle = 'rgba(52,34,16,0.9)';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(cx2 - s / 2, cy2 - s / 2, s, s);
+  }
+  // Ghost wardens: red dots with a soft halo, moving as they do.
+  for (const s of world.sentries) {
+    const sx = layout.mapX + (s.x / CELL) * cell;
+    const sy = layout.mapY + (s.y / CELL) * cell;
+    ctx.fillStyle = 'rgba(255,90,110,0.22)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(3.4, cell * 0.45), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e83e58';
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(1.8, cell * 0.2), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Pressure plates still waiting: a tiny mint ring.
+  for (const s of world.shortcuts) {
+    if (s.open) continue;
+    ctx.strokeStyle = 'rgba(40,140,110,0.8)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(layout.mapX + (s.ax + 0.5) * cell, layout.mapY + (s.ay + 0.5) * cell, Math.max(2, cell * 0.22), 0, Math.PI * 2);
+    ctx.stroke();
+  }
   for (const mark of world.chalk) {
     ctx.fillStyle = 'rgba(38,122,96,0.9)';
     ctx.beginPath();

@@ -210,6 +210,29 @@ export class AudioEngine {
         A(ctx, 'sine', 130.8, t, 2.2, 0.12, { dest: this.master });
         break;
       }
+      case 'gem': {
+        A(ctx, 'sine', 1180, t, 0.28, 0.1, { to: 1560, dest: this.master });
+        A(ctx, 'triangle', 1760, t + 0.04, 0.24, 0.05, { dest: this.master });
+        break;
+      }
+      case 'chest': {
+        A(ctx, 'sine', 220, t, 0.3, 0.1, { to: 330, dest: this.master });
+        A(ctx, 'triangle', 660, t + 0.1, 0.5, 0.08, { dest: this.master });
+        A(ctx, 'sine', 990, t + 0.18, 0.5, 0.05, { dest: this.master });
+        break;
+      }
+      case 'warden': {
+        A(ctx, 'sawtooth', 300, t, 0.4, 0.14, { to: 90, dest: this.master });
+        A(ctx, 'sine', 120, t, 0.5, 0.1, { to: 70, dest: this.master });
+        this.noise(t, 0.35, 0.12, 700, 1.4);
+        break;
+      }
+      case 'plate': {
+        A(ctx, 'triangle', 160, t, 0.5, 0.12, { to: 120, dest: this.master });
+        this.noise(t, 0.5, 0.08, 240, 0.7, 'lowpass');
+        A(ctx, 'sine', 520, t + 0.25, 0.4, 0.06, { dest: this.master });
+        break;
+      }
       case 'click': {
         A(ctx, 'square', 660, t, 0.06, 0.05, { dest: this.master });
         break;

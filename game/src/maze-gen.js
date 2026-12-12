@@ -236,11 +236,15 @@ export function placeContent(maze, rng, rules) {
     .filter((c) => key(c.x, c.y) !== key(start.x, start.y))
     .sort((a, b) => dist[b.y * maze.w + b.x] - dist[a.y * maze.w + a.x]);
 
-  const exit = deadEnds.length > 0 ? deadEnds[0] : { x: start.x, y: start.y };
+  // The farthest dead end, preferring one off the outer ring so the arch has room to read.
+  const inner = deadEnds.filter((c) => c.x > 1 && c.y > 1 && c.x < maze.w - 2 && c.y < maze.h - 2);
+  const exitPool = inner.length >= 2 ? inner : deadEnds;
+  const exit = exitPool.length > 0 ? exitPool[0] : { x: start.x, y: start.y };
   used.add(key(exit.x, exit.y));
 
   const keySpots = [];
   for (const cell of deadEnds) {
+    if (cell.x === exit.x && cell.y === exit.y) continue;
     if (keySpots.length >= rules.keys) break;
     if (used.has(key(cell.x, cell.y))) continue;
     keySpots.push(cell);
@@ -263,7 +267,7 @@ export function placeContent(maze, rng, rules) {
   }
 
   const flasks = [];
-  const flaskPool = deadEnds.filter((c) => !used.has(key(c.x, c.y)));
+  const flaskPool = deadEnds.filter((c) => !used.has(key(c.x, c.y)) && !(c.x === exit.x && c.y === exit.y));
   for (const cell of flaskPool) {
     if (flasks.length >= rules.flasks) break;
     flasks.push(cell);
@@ -277,12 +281,12 @@ export function placeContent(maze, rng, rules) {
     }
   }
 
+  const farFrom = (list, cell, gap) => list.some((o) => Math.abs(o.x - cell.x) + Math.abs(o.y - cell.y) < gap);
   const traps = [];
   const trapPool = [];
   for (let y = 1; y < maze.h - 1; y += 1) {
     for (let x = 1; x < maze.w - 1; x += 1) {
-      if (used.has(key(x, y))) continue;
-      if (dist[y * maze.w + x] < 5) continue;
+      if (used.has(key(x, y)) || dist[y * maze.w + x] < 5) continue;
       if (openSides(maze, x, y).length !== 2) continue;
       trapPool.push({ x, y });
     }
@@ -290,25 +294,160 @@ export function placeContent(maze, rng, rules) {
   const spaced = [];
   for (const cell of rng.shuffle(trapPool)) {
     if (traps.length >= rules.traps) break;
-    let near = false;
-    for (const other of spaced) {
-      if (Math.abs(other.x - cell.x) + Math.abs(other.y - cell.y) < 3) {
-        near = true;
-        break;
-      }
-    }
-    if (near) continue;
+    if (farFrom(spaced, cell, 3)) continue;
     spaced.push(cell);
     traps.push({ x: cell.x, y: cell.y });
   }
 
+  const walkable = [];
+  for (let y = 0; y < maze.h; y += 1) {
+    for (let x = 0; x < maze.w; x += 1) {
+      if (!used.has(key(x, y)) && dist[y * maze.w + x] >= 0) walkable.push({ x, y });
+    }
+  }
+
+  // Wall torches: sconces on corridor walls, warm pools of light that also feed the lantern.
+  const torches = [];
+  const torchCells = [];
+  const torchPool = walkable.filter((c) => openSides(maze, c.x, c.y).length >= 2 && openSides(maze, c.x, c.y).length <= 3);
+  const addTorch = (cell) => {
+    const sides = DIRS.filter((d) => wallAt(maze, cell.x, cell.y, d.bit));
+    if (sides.length === 0) return;
+    const d = sides[(cell.x * 3 + cell.y * 5) % sides.length];
+    torches.push({
+      x: cell.x * CELL + CELL / 2 + d.dx * (CELL / 2 - WALL * 0.35),
+      y: cell.y * CELL + CELL / 2 + d.dy * (CELL / 2 - WALL * 0.35),
+      cx: cell.x, cy: cell.y, dx: d.dx, dy: d.dy,
+    });
+    torchCells.push(cell);
+  };
+  // One sconce near the gate makes the exit corridor read.
+  const nearExit = walkable
+    .filter((c) => Math.abs(c.x - exit.x) + Math.abs(c.y - exit.y) <= 4 && !(c.x === exit.x && c.y === exit.y))
+    .sort((a, b) => Math.abs(a.x - exit.x) + Math.abs(a.y - exit.y) - Math.abs(b.x - exit.x) - Math.abs(b.y - exit.y));
+  if (nearExit.length) addTorch(nearExit[0]);
+  for (const cell of rng.shuffle(torchPool)) {
+    if (torches.length >= rules.torches) break;
+    if (farFrom(torchCells, cell, 4)) continue;
+    addTorch(cell);
+  }
+
+  // Gems scattered down the corridors and into the pockets.
+  const gems = [];
+  const gemPool = walkable.filter((c) => dist[c.y * maze.w + c.x] > 2);
+  for (const cell of rng.shuffle(gemPool)) {
+    if (gems.length >= rules.gems) break;
+    if (farFrom(gems, cell, 2)) continue;
+    gems.push(cell);
+  }
+  if (gems.length < rules.gems) {
+    for (const cell of gemPool) {
+      if (gems.length >= rules.gems) break;
+      if (!gems.some((g) => g.x === cell.x && g.y === cell.y)) gems.push(cell);
+    }
+  }
+
+  // Chests sit in the dead ends the keys did not claim.
+  const chests = [];
+  const chestPool = deadEnds.filter((c) => !used.has(key(c.x, c.y)));
+  for (const cell of chestPool) {
+    if (chests.length >= rules.chests) break;
+    chests.push(cell);
+    used.add(key(cell.x, cell.y));
+  }
+  if (chests.length < rules.chests) {
+    const pool = walkable.filter((c) => !used.has(key(c.x, c.y)) && !gems.some((g) => g.x === c.x && g.y === c.y));
+    for (const cell of rng.shuffle(pool)) {
+      if (chests.length >= rules.chests) break;
+      chests.push(cell);
+      used.add(key(cell.x, cell.y));
+    }
+  }
+
+  // Shortcuts: a pressure plate in one corridor raises a portcullis into another far-away one.
+  const shortcuts = [];
+  const pairs = [];
+  for (let y = 0; y < maze.h; y += 1) {
+    for (let x = 0; x < maze.w; x += 1) {
+      if (dist[y * maze.w + x] < 3) continue;
+      for (const d of [{ bit: E, dx: 1, dy: 0 }, { bit: S, dx: 0, dy: 1 }]) {
+        const nx = x + d.dx;
+        const ny = y + d.dy;
+        if (!inside(maze, nx, ny) || !(maze.cells[y * maze.w + x] & d.bit)) continue;
+        if (!(maze.cells[ny * maze.w + nx] & (d.bit === E ? W : N))) continue;
+        const gap = Math.abs(dist[y * maze.w + x] - dist[ny * maze.w + nx]);
+        if (gap < 7) continue;
+        if (x < 2 || y < 2 || nx > maze.w - 3 || ny > maze.h - 3) continue;
+        if ((x === exit.x && y === exit.y) || (nx === exit.x && ny === exit.y)) continue;
+        if (openSides(maze, x, y).length < 2 || openSides(maze, nx, ny).length < 2) continue;
+        pairs.push({ a: { x, y }, b: { x: nx, y: ny }, bit: d.bit, gap });
+      }
+    }
+  }
+  pairs.sort((p, q) => q.gap - p.gap);
+  for (const pair of pairs) {
+    if (shortcuts.length >= rules.plates) break;
+    if (shortcuts.some((s) => Math.abs(s.ax - pair.a.x) + Math.abs(s.ay - pair.a.y) < 5)) continue;
+    shortcuts.push({ ax: pair.a.x, ay: pair.a.y, bx: pair.b.x, by: pair.b.y, bit: pair.bit, open: false });
+  }
+
+  // Ghost wardens patrol corridors. The first one walks near the gate on purpose.
+  const wardens = [];
+  const routeFrom = (cell) => {
+    const options = walkable.filter((c) => !used.has(key(c.x, c.y)) && dist[c.y * maze.w + c.x] > 1);
+    let best = null;
+    let bestLen = 0;
+    for (const end of rng.shuffle(options).slice(0, 28)) {
+      const path = pathCells(maze, cell, end);
+      if (path.length >= 5 && path.length <= 11 && path.length > bestLen) {
+        best = path;
+        bestLen = path.length;
+      }
+    }
+    return best || [{ x: cell.x, y: cell.y }];
+  };
+  const guardPool = walkable
+    .filter((c) => dist[c.y * maze.w + c.x] > 5 && !(c.x === exit.x && c.y === exit.y))
+    .sort((a, b) => Math.abs(a.x - exit.x) + Math.abs(a.y - exit.y) - Math.abs(b.x - exit.x) - Math.abs(b.y - exit.y));
+  for (let i = 0; i < rules.wardens; i += 1) {
+    let seedCell = i === 0 && guardPool.length ? guardPool[Math.min(guardPool.length - 1, 3)] : null;
+    if (i === 1 && shortcuts.length) {
+      const s = shortcuts[0];
+      seedCell = walkable.find((c) => Math.abs(c.x - s.ax) + Math.abs(c.y - s.ay) <= 4
+        && !(c.x === s.ax && c.y === s.ay)) || seedCell;
+    }
+    if (!seedCell) {
+      const pool = walkable.filter((c) => dist[c.y * maze.w + c.x] > 6);
+      seedCell = pool.length ? pool[rng.int(pool.length)] : walkable[0] || start;
+    }
+    const route = routeFrom(seedCell);
+    wardens.push({ route, phase: rng.int(Math.max(1, route.length - 1)) });
+  }
+
+  // Composition bias: a gem near the gate and a guarded shortcut read well in every frame.
+  const nearCell = (list, cell, gap) => list.find((c) => Math.abs((c.x ?? c.cx) - cell.x) + Math.abs((c.y ?? c.cy) - cell.y) <= gap);
+  if (gems.length && !nearCell(gems, exit, 3)) {
+    const spot = walkable.find((c) => Math.abs(c.x - exit.x) + Math.abs(c.y - exit.y) <= 3
+      && c.x !== exit.x && c.y !== exit.y && !gems.some((g) => g.x === c.x && g.y === c.y));
+    if (spot) gems[0] = spot;
+  }
+  if (shortcuts.length) {
+    const s = shortcuts[0];
+    const plate = { x: s.ax, y: s.ay };
+    if (!traps.some((t) => Math.abs(t.x - plate.x) + Math.abs(t.y - plate.y) <= 4)) {
+      const spot = walkable.find((c) => Math.abs(c.x - plate.x) + Math.abs(c.y - plate.y) <= 3
+        && !(c.x === plate.x && c.y === plate.y));
+      if (spot) traps.push({ x: spot.x, y: spot.y });
+    }
+    if (!flasks.some((f) => Math.abs(f.x - plate.x) + Math.abs(f.y - plate.y) <= 4)) {
+      const spot = walkable.find((c) => Math.abs(c.x - plate.x) + Math.abs(c.y - plate.y) <= 4
+        && !(c.x === plate.x && c.y === plate.y));
+      if (spot) flasks.push(spot);
+    }
+  }
+
   return {
-    start,
-    exit,
-    keys: keySpots,
-    flasks,
-    traps,
-    dist,
+    start, exit, keys: keySpots, flasks, traps, gems, chests, torches, shortcuts, wardens, dist,
   };
 }
 

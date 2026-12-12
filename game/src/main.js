@@ -10,16 +10,8 @@ import { Effects } from './particles.js';
 import { drawWorld } from './render.js';
 import { drawMinimap } from './minimap.js';
 import {
-  clearHotspots,
-  drawComplete,
-  drawHUD,
-  drawPause,
-  drawTitle,
-  drawToast,
-  drawVictory,
-  formatShort,
-  getHotspots,
-  hitTest,
+  clearHotspots, drawComplete, drawHUD, drawPause, drawTitle, drawToasts, drawVictory,
+  formatShort, hitTest,
 } from './hud.js';
 import { LAST_SET_LEVEL } from './levels.js';
 import { stageShot } from './shots.js';
@@ -82,6 +74,7 @@ const app = {
   toast: 0,
   toastTitle: '',
   toastSub: '',
+  toasts: [],
   overDelay: 0,
   runTime: 0,
   runSteps: 0,
@@ -128,9 +121,7 @@ function startLevel(level, seed = app.seed) {
   app.fx = new Effects(seed * 131 + n * 17);
   app.screen = 'playing';
   app.overDelay = 0;
-  app.toast = 2.9;
-  app.toastTitle = `LEVEL ${n}`;
-  app.toastSub = app.world.band.name.toUpperCase();
+  app.toasts = [{ title: `LEVEL ${n}`, sub: app.world.band.name.toUpperCase(), life: 2.9, max: 2.9, color: '#ffe6b8' }];
   app.completed = false;
   audio.init();
   audio.setBand(n);
@@ -184,16 +175,28 @@ function nextLevel() {
 /* ---------------------------------------------------------------------------- events ---- */
 
 const SOUNDS = {
-  step: 'step',
-  key: 'key',
-  flask: 'flask',
-  trap: 'trap',
-  gate: 'gate',
-  chalk: 'chalk',
-  deadend: 'deadend',
-  dash: 'dash',
-  win: 'win',
+  step: 'step', key: 'key', flask: 'flask', trap: 'trap', gate: 'gate', chalk: 'chalk',
+  deadend: 'deadend', dash: 'dash', gem: 'gem', chest: 'chest', warden: 'warden', plate: 'plate', win: 'win',
 };
+
+const TOASTS = {
+  key: (d) => ({ title: 'Keylight found!', sub: 'The mint gate stirs', color: '#ffe6b8' }),
+  gem: (d) => ({ title: `Gem +${100 * Math.max(1, d.combo)}`, sub: d.combo > 1 ? `streak x${d.combo}` : 'nice line', color: '#9af4ff' }),
+  chest: () => ({ title: 'Chest +250', sub: 'oil topped up', color: '#ffd166' }),
+  warden: () => ({ title: 'Warden! -10s', sub: 'knocked back', color: '#ff8a96' }),
+  plate: () => ({ title: 'Portcullis raised', sub: 'a shortcut opens for good', color: '#a8f5cf' }),
+  trap: () => ({ title: 'Spikes! -8s', sub: 'mind the plates', color: '#ff8a76' }),
+  flask: () => ({ title: 'Oil +35', sub: 'the lantern flares', color: '#ffcf8a' }),
+  gate: () => ({ title: 'Gate open', sub: 'reach the mint arch', color: '#a8f5cf' }),
+};
+
+function pushToast(type, data) {
+  const make = TOASTS[type];
+  if (!make) return;
+  const t = make(data || {});
+  app.toasts.unshift({ ...t, life: 2.2, max: 2.2 });
+  if (app.toasts.length > 3) app.toasts.pop();
+}
 
 function handleEvents(world) {
   for (const event of world.events) {
@@ -206,6 +209,7 @@ function handleEvents(world) {
         audio.play(sound);
       }
     }
+    pushToast(event.type, event.data);
   }
   world.events.length = 0;
 }
@@ -306,7 +310,10 @@ function update(dt) {
   handlePresses();
   handleClicks();
   pointerState();
-  if (app.toast > 0) app.toast = Math.max(0, app.toast - dt);
+  for (let i = app.toasts.length - 1; i >= 0; i -= 1) {
+    app.toasts[i].life -= dt;
+    if (app.toasts[i].life <= 0) app.toasts.splice(i, 1);
+  }
   if (!app.world || app.shot) return;
 
   if (app.screen === 'playing') {
@@ -371,15 +378,12 @@ function render() {
     if (app.screen !== 'victory') {
       drawHUD(ctx, world, ui);
       drawMinimap(ctx, world);
-    }
-    if (app.screen === 'playing' && app.toast > 0) {
-      const alpha = Math.min(1, app.toast / 0.6);
-      drawToast(ctx, app.toastTitle, app.toastSub, alpha);
+      drawToasts(ctx, app.toasts, app.anim);
     }
     if (app.screen === 'paused') {
       drawPause(ctx, { ...ui, world });
     } else if (app.screen === 'complete') {
-      drawComplete(ctx, { ...ui, world, bests: app.bests });
+      drawComplete(ctx, { ...ui, world, bests: app.bests, anim: app.anim });
     } else if (app.screen === 'victory') {
       drawVictory(ctx, { ...ui, victory: app.victory });
     }
@@ -406,7 +410,7 @@ if (shotName) {
   app.unlocked = shot.unlocked ?? app.unlocked;
   app.bests = shot.bests ?? app.bests;
   app.victory = shot.victory ?? null;
-  app.toast = 0;
+  app.toasts = (shot.toasts || []).map((t) => ({ ...t, max: t.life }));
   app.overDelay = 0;
   input.toLogical = (cx, cy) => ({ x: cx, y: cy });
   document.documentElement.dataset.shot = shotName;

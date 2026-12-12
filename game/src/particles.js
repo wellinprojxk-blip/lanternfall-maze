@@ -35,21 +35,24 @@ export class Effects {
     const p = world.player;
     this.dustTimer -= dt;
     if (this.dustTimer <= 0 && world.status === 'playing') {
-      this.dustTimer = 0.07;
-      const r = world.lightR * 0.9;
+      this.dustTimer = 0.045;
+      const r = world.lightR * 0.95;
       const a = rng.next() * Math.PI * 2;
       const d = Math.sqrt(rng.next()) * r;
+      const moteColor = world.band.mote;
+      const ember = world.band.detail === 'ember';
+      const frost = world.band.detail === 'ice';
       this.add({
         x: p.x + Math.cos(a) * d,
         y: p.y + Math.sin(a) * d,
         z: rng.range(0.1, 1),
-        vx: rng.range(-7, 7),
-        vy: rng.range(-16, -4),
-        size: rng.range(0.8, 2.1),
-        color: rng.chance(0.3) ? '#ffe9c4' : '#ffcf8a',
-        life: rng.range(1.4, 3.4),
+        vx: rng.range(-9, 9) + (ember ? 4 : 0),
+        vy: frost ? rng.range(6, 18) : rng.range(-22, -6),
+        size: rng.range(0.8, 2.3),
+        color: rng.chance(0.35) ? '#fff3d6' : moteColor,
+        life: rng.range(1.6, 3.8),
         kind: 'dust',
-        drag: 0.5,
+        drag: ember ? 0.3 : 0.6,
       });
     }
     this.sparkleTimer -= dt;
@@ -202,6 +205,51 @@ export class Effects {
           drag: 0.6,
         });
       }
+    } else if (type === 'gem') {
+      const hot = (data.combo || 1) >= 3;
+      this.ring(data.x, data.y, 7, hot ? COLORS.amberHot : COLORS.gem, 0.45, 2.4);
+      for (let i = 0; i < 12; i += 1) {
+        const a = rng.next() * Math.PI * 2;
+        this.add({
+          x: data.x, y: data.y,
+          vx: Math.cos(a) * rng.range(30, 130), vy: Math.sin(a) * rng.range(30, 130) - 26,
+          size: rng.range(1.2, 2.6), color: rng.chance(0.5) ? COLORS.gem : '#e6ffff',
+          life: rng.range(0.3, 0.8), kind: 'spark', drag: 2.6,
+        });
+      }
+    } else if (type === 'chest') {
+      this.ring(data.x, data.y, 12, COLORS.gold, 0.7, 3);
+      for (let i = 0; i < 22; i += 1) {
+        const a = rng.next() * Math.PI * 2;
+        this.add({
+          x: data.x, y: data.y - 4,
+          vx: Math.cos(a) * rng.range(40, 190), vy: Math.sin(a) * rng.range(40, 160) - 60,
+          size: rng.range(1.6, 3.6), color: rng.chance(0.6) ? COLORS.gold : COLORS.amberHot,
+          life: rng.range(0.5, 1.2), kind: rng.chance(0.4) ? 'shard' : 'spark', drag: 1.8, gravity: 80,
+        });
+      }
+    } else if (type === 'warden') {
+      this.ring(data.x, data.y, 14, COLORS.warden, 0.6, 3.4);
+      for (let i = 0; i < 18; i += 1) {
+        const a = rng.next() * Math.PI * 2;
+        this.add({
+          x: data.x, y: data.y,
+          vx: Math.cos(a) * rng.range(50, 220), vy: Math.sin(a) * rng.range(50, 220),
+          size: rng.range(1.4, 3), color: rng.chance(0.5) ? COLORS.warden : '#d8c8ff',
+          life: rng.range(0.3, 0.8), kind: 'shard', drag: 3,
+        });
+      }
+    } else if (type === 'plate') {
+      this.ring(data.x, data.y, 16, COLORS.mint, 0.8, 3);
+      for (let i = 0; i < 16; i += 1) {
+        const a = rng.next() * Math.PI * 2;
+        this.add({
+          x: data.x, y: data.y,
+          vx: Math.cos(a) * rng.range(30, 140), vy: Math.sin(a) * rng.range(30, 140) - 30,
+          size: rng.range(1.4, 3), color: rng.chance(0.6) ? COLORS.mint : '#e8f2e6',
+          life: rng.range(0.4, 0.9), kind: 'spark', drag: 2.4,
+        });
+      }
     } else if (type === 'gate') {
       this.ring(data.x, data.y, 20, COLORS.mint, 1.1, 4);
       this.shakeRing(data.x, data.y, COLORS.mint);
@@ -288,6 +336,35 @@ export class Effects {
         ctx.beginPath();
         ctx.arc(part.x, part.y, part.size, 0, Math.PI * 2);
         ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Screen-space motes per band: visible everywhere, even in the dark. */
+  drawAmbient(ctx, world) {
+    const band = world.band;
+    const t = world.anim;
+    const ember = band.detail === 'ember';
+    const frost = band.detail === 'ice';
+    ctx.save();
+    ctx.fillStyle = band.mote;
+    for (let i = 0; i < 84; i += 1) {
+      const h = ((i * 2654435761) >>> 0) / 4294967296;
+      const h2 = ((i * 40503 + 991) % 1000) / 1000;
+      const drift = Math.sin(t * (0.24 + h2 * 0.3) + i) * (16 + h * 22);
+      const rise = ((h2 * 720 + t * (ember ? 30 : frost ? 18 : 9) + i * 17) % 760);
+      const x = (h * 1280 + drift + 1280) % 1280;
+      const y = frost ? rise : 720 - rise;
+      const a = 0.08 + h2 * 0.2;
+      ctx.globalAlpha = a;
+      const s = 0.8 + h * 1.6;
+      ctx.beginPath();
+      ctx.arc(x, y, s, 0, Math.PI * 2);
+      ctx.fill();
+      if (ember && h > 0.82) {
+        ctx.globalAlpha = a * 0.6;
+        ctx.fillRect(x - 0.6, y - s * 2, 1.2, s * 2);
       }
     }
     ctx.restore();
